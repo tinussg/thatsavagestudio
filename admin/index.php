@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__) . '/app/lib.php';
+send_security_headers(true);
 start_session();
 
 $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
@@ -14,26 +15,40 @@ if (($_GET['logout'] ?? '') === '1' && $_SERVER['REQUEST_METHOD'] === 'POST' && 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_user']) && !csrf_check()) {
     $msg = 'Session expired. Please try again.';
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_user'])) {
-    $fails = db()->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND attempted_at > ?');
-    $fails->execute([$ip, time() - 900]);
-    if ((int)$fails->fetchColumn() > 5) {
+    ensure_login_attempts_schema();
+    $p = db();
+    $now = time();
+    $uname = strtolower(trim((string)$_POST['login_user']));
+    $p->prepare('DELETE FROM login_attempts WHERE attempted_at < ?')->execute([$now - 86400]);
+    // record first, then count (incl. this row) so parallel requests can't slip past the limit
+    $p->prepare('INSERT INTO login_attempts (ip, username, attempted_at) VALUES (?,?,?)')->execute([$ip, substr($uname, 0, 64), $now]);
+    $byIp = $p->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND attempted_at > ?');
+    $byIp->execute([$ip, $now - 900]);
+    $byUser = $p->prepare('SELECT COUNT(*) FROM login_attempts WHERE username = ? AND attempted_at > ?');
+    $byUser->execute([substr($uname, 0, 64), $now - 900]);
+    if ((int)$byIp->fetchColumn() > 5 || (int)$byUser->fetchColumn() > 10) {
         $msg = 'Too many attempts. Try again in a few minutes.';
     } else {
-        $st = db()->prepare('SELECT * FROM users WHERE username = ?');
+        $st = $p->prepare('SELECT * FROM users WHERE username = ?');
         $st->execute([trim((string)$_POST['login_user'])]);
         $row = $st->fetch();
-        $hash = $row['password_hash'] ?? '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
-        if (password_verify((string)($_POST['login_pass'] ?? ''), $hash) && $row) {
-            db()->prepare('DELETE FROM login_attempts WHERE ip = ?')->execute([$ip]);
-            db()->prepare('UPDATE users SET last_login_at = ? WHERE id = ?')
+        $hash = $row ? (string)$row['password_hash'] : login_dummy_hash();
+        $pass = (string)($_POST['login_pass'] ?? '');
+        if (password_verify($pass, $hash) && $row) {
+            if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
+                $hash = password_hash($pass, PASSWORD_DEFAULT);
+                $p->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$hash, $row['id']]);
+            }
+            $p->prepare('DELETE FROM login_attempts WHERE ip = ? OR username = ?')->execute([$ip, substr($uname, 0, 64)]);
+            $p->prepare('UPDATE users SET last_login_at = ? WHERE id = ?')
               ->execute([date('Y-m-d H:i:s'), $row['id']]);
             session_regenerate_id(true);
             $_SESSION['uid'] = $row['id'];
+            $_SESSION['pwfp'] = hash('sha256', $hash);
             $_SESSION['last_act'] = time();
             csrf_token();
             header('Location: /admin/'); exit;
         }
-        db()->prepare('INSERT INTO login_attempts (ip, attempted_at) VALUES (?,?)')->execute([$ip, time()]);
         $msg = 'Incorrect username or password.';
     }
 }
@@ -199,13 +214,7 @@ $S = function (string $k) use ($seed) { return setting($k, $seed['settings'][$k]
     'meta_description' => 'Meta description (SEO)',
     'marquee_words'    => 'Marquee strip text',
   ];
-  $listDefs = [
-    'stats'    => ['title' => 'Stats',    'fields' => ['value' => 'Value', 'label' => 'Label']],
-    'services' => ['title' => 'Services', 'fields' => ['name' => 'Name', 'service' => 'Booking select value', 'price' => 'Price', 'duration' => 'Duration', 'desc' => 'Description']],
-    'process'  => ['title' => 'Process',  'fields' => ['title' => 'Title', 'desc' => 'Description']],
-    'reviews'  => ['title' => 'Reviews',  'fields' => ['name' => 'Name', 'piece' => 'Piece', 'stars' => 'Stars 1-5', 'quote' => 'Quote']],
-    'faq'      => ['title' => 'FAQ',      'fields' => ['q' => 'Question', 'a' => 'Answer']],
-  ];
+  $listDefs = content_list_fields();
 ?>
 <section class="adm-section">
   <h2 class="adm-title">Content</h2>

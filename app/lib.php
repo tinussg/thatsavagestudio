@@ -153,6 +153,62 @@ function manifest_entry(array $img): array
     ];
 }
 
+/* ---------- content lists (admin editor + save validation) ---------- */
+function content_list_fields(): array
+{
+    return [
+        'stats'    => ['title' => 'Stats',    'fields' => ['value' => 'Value', 'label' => 'Label']],
+        'services' => ['title' => 'Services', 'fields' => ['name' => 'Name', 'service' => 'Booking select value', 'price' => 'Price', 'duration' => 'Duration', 'desc' => 'Description']],
+        'process'  => ['title' => 'Process',  'fields' => ['title' => 'Title', 'desc' => 'Description']],
+        'reviews'  => ['title' => 'Reviews',  'fields' => ['name' => 'Name', 'piece' => 'Piece', 'stars' => 'Stars 1-5', 'quote' => 'Quote']],
+        'faq'      => ['title' => 'FAQ',      'fields' => ['q' => 'Question', 'a' => 'Answer']],
+    ];
+}
+
+/* ---------- https / headers ---------- */
+function is_https(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+}
+function send_security_headers(bool $admin = false): void
+{
+    if (headers_sent()) return;
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header("Content-Security-Policy: frame-ancestors 'none'");
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    if (is_https()) header('Strict-Transport-Security: max-age=31536000');
+    if ($admin) header('Cache-Control: no-store');
+}
+
+/* ---------- login hardening ---------- */
+function ensure_login_attempts_schema(): void
+{
+    static $done = false;
+    if ($done) return;
+    $p = db();
+    if (db_driver() === 'sqlite') {
+        $has = false;
+        foreach ($p->query('PRAGMA table_info(login_attempts)')->fetchAll() as $c) if ($c['name'] === 'username') $has = true;
+        if (!$has) $p->exec('ALTER TABLE login_attempts ADD COLUMN username TEXT');
+    } else {
+        if (!$p->query("SHOW COLUMNS FROM login_attempts LIKE 'username'")->fetch()) {
+            $p->exec('ALTER TABLE login_attempts ADD COLUMN username VARCHAR(64) NULL');
+        }
+    }
+    $done = true;
+}
+function login_dummy_hash(): string
+{
+    $h = setting('login_dummy_hash');
+    if ($h === null || $h === '' || password_needs_rehash($h, PASSWORD_DEFAULT)) {
+        $h = password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
+        set_setting('login_dummy_hash', $h);
+    }
+    return $h;
+}
+
 /* ---------- sessions / csrf ---------- */
 function start_session(): void
 {
@@ -160,7 +216,7 @@ function start_session(): void
     session_set_cookie_params([
         'lifetime' => 0, 'path' => '/', 'httponly' => true,
         'samesite' => 'Lax',
-        'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+        'secure' => is_https(),
     ]);
     session_name('tss_admin');
     session_start();
@@ -186,9 +242,15 @@ function current_user(): ?array
         session_unset(); session_destroy(); return null;
     }
     $_SESSION['last_act'] = time();
-    $st = db()->prepare('SELECT id, username FROM users WHERE id = ?');
+    $st = db()->prepare('SELECT id, username, password_hash FROM users WHERE id = ?');
     $st->execute([$_SESSION['uid']]);
-    return $st->fetch() ?: null;
+    $row = $st->fetch();
+    // password changed elsewhere (or pre-fingerprint session) -> log out
+    if (!$row || empty($_SESSION['pwfp']) || !is_string($_SESSION['pwfp'])
+        || !hash_equals(hash('sha256', (string)$row['password_hash']), $_SESSION['pwfp'])) {
+        session_unset(); session_destroy(); return null;
+    }
+    return ['id' => $row['id'], 'username' => $row['username']];
 }
 function require_login(): array
 {

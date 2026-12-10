@@ -1,4 +1,37 @@
 Options -Indexes
+
+<IfModule mod_rewrite.c>
 RewriteEngine On
+
+# Force HTTPS (treat proxy-terminated TLS as secure)
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# Block deploy/dev files: dot-segments (except .well-known), scripts/, README.md, router.php, *.sql|md|sh|py
+RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
+RewriteRule ^scripts(/|$) - [R=404,L]
+RewriteRule ^(README\.md|router\.php)$ - [R=404,L]
+RewriteRule \.(sql|md|sh|py)$ - [NC,R=404,L]
+
 RewriteRule ^index\.html$ index.php [R=301,L]
 RewriteRule ^work\.html$ work.php [R=301,L]
+</IfModule>
+
+# Backstop if mod_rewrite is unavailable
+<FilesMatch "(^\.|\.(sql|md|sh|py)$|^router\.php$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Frame-Options "DENY"
+Header always set Content-Security-Policy "frame-ancestors 'none'"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

@@ -29,5 +29,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL,
+  username TEXT,
   attempted_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_login_attempts_time ON login_attempts (attempted_at)

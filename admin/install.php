@@ -2,6 +2,7 @@
 // One-time installer: creates schema, seeds content, creates first admin.
 // 404s permanently once a user exists.
 require dirname(__DIR__) . '/app/lib.php';
+send_security_headers(true);
 start_session();
 
 function install_schema(PDO $p): void
@@ -16,14 +17,14 @@ function install_schema(PDO $p): void
 $done = false; $err = '';
 try {
     $p = db();
+    try { $hasUsers = (int)$p->query('SELECT COUNT(*) FROM users')->fetchColumn() > 0; }
+    catch (Throwable $ex) { $hasUsers = false; } // no tables yet
+    if ($hasUsers) { http_response_code(404); echo 'Not Found'; exit; }
     install_schema($p);
-    $hasUsers = (int)$p->query('SELECT COUNT(*) FROM users')->fetchColumn() > 0;
 } catch (Throwable $ex) {
-    $hasUsers = false;
-    $err = 'Database error: ' . $ex->getMessage() . ' — check app/config.php.';
+    error_log('install.php DB error: ' . $ex->getMessage() . ' at ' . $ex->getFile() . ':' . $ex->getLine());
+    $err = 'Database error — check app/config.php and the server error log.';
 }
-
-if ($hasUsers) { http_response_code(404); echo 'Not Found'; exit; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$err) {
     $user = trim($_POST['username'] ?? '');
@@ -73,7 +74,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$err) {
             $done = true;
         } catch (Throwable $ex) {
             $p->rollBack();
-            $err = 'Install failed: ' . $ex->getMessage();
+            error_log('install.php install failed: ' . $ex->getMessage() . ' at ' . $ex->getFile() . ':' . $ex->getLine());
+            $err = 'Install failed — see server error log.';
         }
     }
 }

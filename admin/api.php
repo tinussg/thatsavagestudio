@@ -2,6 +2,7 @@
 // JSON API for the admin portal. All actions require auth + CSRF (POST only).
 declare(strict_types=1);
 require dirname(__DIR__) . '/app/lib.php';
+send_security_headers(true);
 start_session();
 header('Content-Type: application/json');
 
@@ -162,9 +163,22 @@ try {
             if (isset($b['instagram_url']) && jstr($b, 'instagram_url') !== '' && !preg_match('#^https?://#i', jstr($b, 'instagram_url'))) fail('Instagram URL must start with https://');
             if (isset($b['contact_email']) && jstr($b, 'contact_email') !== '' && !filter_var(jstr($b, 'contact_email'), FILTER_VALIDATE_EMAIL)) fail('Invalid contact email');
             foreach ($scalarKeys as $k) if (isset($b[$k])) set_setting($k, jstr($b, $k, 4000));
-            $listKeys = ['stats', 'services', 'process', 'reviews', 'faq'];
-            foreach ($listKeys as $k) {
-                if (isset($b[$k])) set_setting($k, json_encode($b[$k], JSON_UNESCAPED_UNICODE));
+            foreach (content_list_fields() as $k => $def) {
+                if (!array_key_exists($k, $b)) continue;
+                if (!is_array($b[$k])) fail('bad list');
+                if (count($b[$k]) > 100) fail('too many rows (max 100)');
+                $clean = [];
+                foreach ($b[$k] as $r) {
+                    if (!is_array($r)) fail('bad list');
+                    $row = [];
+                    foreach (array_keys($def['fields']) as $f) {
+                        $v = $r[$f] ?? '';
+                        $row[$f] = is_scalar($v) ? substr(trim((string)$v), 0, 4000) : '';
+                    }
+                    if ($k === 'reviews') $row['stars'] = (string)max(1, min(5, (int)$row['stars']));
+                    $clean[] = $row;
+                }
+                set_setting($k, json_encode($clean, JSON_UNESCAPED_UNICODE));
             }
             ok();
         }
@@ -196,13 +210,15 @@ try {
             $st = $p->prepare('SELECT password_hash FROM users WHERE id = ?'); $st->execute([$u['id']]);
             if (!password_verify($cur, (string)$st->fetchColumn())) fail('current password wrong');
             if (strlen($new) < 10) fail('new password min 10 chars');
-            $p->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-              ->execute([password_hash($new, PASSWORD_DEFAULT), $u['id']]);
+            $nh = password_hash($new, PASSWORD_DEFAULT);
+            $p->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$nh, $u['id']]);
+            $_SESSION['pwfp'] = hash('sha256', $nh); // keep this session; others are invalidated
             ok();
         }
 
         default: fail('unknown action', 404);
     }
 } catch (Throwable $ex) {
-    fail('server error: ' . $ex->getMessage(), 500);
+    error_log('admin/api.php [' . $action . ']: ' . $ex->getMessage() . ' at ' . $ex->getFile() . ':' . $ex->getLine());
+    fail('server error', 500);
 }

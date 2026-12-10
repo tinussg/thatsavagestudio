@@ -1,5 +1,6 @@
 <?php
 require __DIR__ . '/app/lib.php';
+send_security_headers();
 
 $settings_seed = (require APP_DIR . '/seed.php')['settings'];
 $S = function (string $k) use ($settings_seed) { return setting($k, $settings_seed[$k] ?? ''); };
