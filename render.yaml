@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: thatsavagestudio
+    runtime: docker
+    # Disks need a paid plan. `free` works but loses the DB and uploads on every deploy/restart.
+    plan: starter
+    # Closest to South Africa among Render regions - change if wanted.
+    region: frankfurt
+    healthCheckPath: /healthz.php
+    autoDeploy: true
+    disk:
+      name: tss-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: INSTALL_TOKEN
+        generateValue: true
+      - key: SITE_URL
+        sync: false

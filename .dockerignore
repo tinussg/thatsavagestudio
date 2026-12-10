@@ -1,0 +1,15 @@
+.git
+.gitignore
+.claude
+**/.DS_Store
+scripts/
+README.md
+router.php
+app/data/
+app/config.php
+uploads/work/*
+!uploads/work/.htaccess
+Dockerfile
+.dockerignore
+render.yaml
+# docker/ is NOT ignored: its files are COPYed explicitly, then removed from the web root.

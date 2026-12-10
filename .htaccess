@@ -3,6 +3,9 @@ Options -Indexes
 <IfModule mod_rewrite.c>
 RewriteEngine On
 
+# Health check for Render: plain HTTP, must not be redirected
+RewriteRule ^healthz\.php$ - [END]
+
 # Force HTTPS (treat proxy-terminated TLS as secure)
 RewriteCond %{HTTPS} !=on
 RewriteCond %{HTTP:X-Forwarded-Proto} !=https
