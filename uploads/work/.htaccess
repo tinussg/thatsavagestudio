@@ -1,0 +1,8 @@
+<FilesMatch "\.(php\d?|phtml|phar|pl|cgi|sh)$">
+Require all denied
+</FilesMatch>
+<IfModule !mod_authz_core.c>
+<FilesMatch "\.(php\d?|phtml|phar|pl|cgi|sh)$">
+Deny from all
+</FilesMatch>
+</IfModule>

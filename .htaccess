@@ -1,0 +1,4 @@
+Options -Indexes
+RewriteEngine On
+RewriteRule ^index\.html$ index.php [R=301,L]
+RewriteRule ^work\.html$ work.php [R=301,L]
