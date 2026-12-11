@@ -37,10 +37,11 @@ The site works after install; `install.php` returns 404 once a user exists.
 
 The repo ships a `Dockerfile` (php:8.3-apache + gd/exif/pdo_mysql) and a `render.yaml` Blueprint.
 
-1. **Create**: Render → New → Blueprint, pick the repo (it reads `render.yaml`). Or New → Web Service → Docker with the same settings: health check `/healthz.php`, disk `tss-data` mounted at `/var/data` (1 GB), env `DATA_DIR=/var/data`, `INSTALL_TOKEN` (long random), `SITE_URL`.
-2. **Plan**: persistent disks need a paid plan (`starter`). The `free` plan works but its filesystem is ephemeral — the SQLite DB and all uploads are lost on every deploy/restart.
-3. **Install**: copy the generated `INSTALL_TOKEN` from the service → Environment, then open `https://<service>.onrender.com/admin/install.php` once, enter the token and create the first admin.
-4. **Data**: SQLite lives on the disk at `/var/data/db/site.sqlite`; uploads at `/var/data/uploads` (symlinked into `uploads/work/`). `app/config.php` is generated from env vars at every container start.
+1. **Create**: Render → New → Web Service → Docker, pick the repo, plan **Free**, health check path `/healthz.php`. (Or New → Blueprint, which reads `render.yaml` with the same settings.)
+2. **Env vars**: `DATA_DIR=/var/data`, `ADMIN_USER`, `ADMIN_PASSWORD` (min 10 chars), `SITE_URL` (optional), `INSTALL_TOKEN` (optional; only needed for `/admin/install.php` if the admin env vars are unset).
+3. **Auto-install**: on every container start the schema is created, the site is seeded and the admin from `ADMIN_USER`/`ADMIN_PASSWORD` is created if missing. No manual install step.
+4. **Data (free plan)**: the filesystem is ephemeral — SQLite (`/var/data/db/site.sqlite`) and uploads (`/var/data/uploads`, symlinked into `uploads/work/`) reset to the seed content whenever the service restarts, sleeps or redeploys. Admin edits and uploads do not survive. `app/config.php` is generated from env vars at every start.
+   **Persistence**: switch to a paid plan (`starter`) and add a disk mounted at `/var/data` (1 GB; see the commented block in `render.yaml`).
 5. **MySQL (optional)**: set `DB_DSN` (e.g. `mysql:host=…;dbname=…;charset=utf8mb4`), `DB_USER`, `DB_PASS`.
 6. **Domain**: once a custom domain exists, set `SITE_URL` (defaults to `RENDER_EXTERNAL_URL`).
 
@@ -48,7 +49,7 @@ Local test:
 
 ```bash
 docker build -t tss .
-docker run --rm -p 8080:10000 -e INSTALL_TOKEN=dev-token-123 -v tss-data:/var/data tss
+docker run --rm -p 8080:10000 -e ADMIN_USER=admin -e ADMIN_PASSWORD=change-me-1234 -v tss-data:/var/data tss
 curl -i http://localhost:8080/healthz.php                           # 200 ok
 curl -i -H 'X-Forwarded-Proto: https' http://localhost:8080/          # 200
 ```

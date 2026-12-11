@@ -21,6 +21,7 @@ RUN set -eux; \
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/make-config.php /usr/local/bin/make-config.php
+COPY docker/auto-install.php /usr/local/bin/auto-install.php
 # Pristine copy: uploads/work becomes a symlink to the data dir at runtime.
 COPY uploads/work/.htaccess /usr/local/share/tss/uploads.htaccess
 RUN chmod 755 /usr/local/bin/entrypoint.sh

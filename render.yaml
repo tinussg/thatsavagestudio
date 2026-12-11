@@ -2,19 +2,26 @@ services:
   - type: web
     name: thatsavagestudio
     runtime: docker
-    # Disks need a paid plan. `free` works but loses the DB and uploads on every deploy/restart.
-    plan: starter
+    # Free plan: no persistent disk, so the SQLite DB and uploads reset on every
+    # restart/sleep/redeploy. The container re-seeds the site and recreates the admin
+    # (ADMIN_USER/ADMIN_PASSWORD) on each start. For persistence use `plan: starter`
+    # and add a disk at /var/data:
+    #   disk:
+    #     name: tss-data
+    #     mountPath: /var/data
+    #     sizeGB: 1
+    plan: free
     # Closest to South Africa among Render regions - change if wanted.
     region: frankfurt
     healthCheckPath: /healthz.php
     autoDeploy: true
-    disk:
-      name: tss-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: DATA_DIR
         value: /var/data
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: INSTALL_TOKEN
         generateValue: true
       - key: SITE_URL

@@ -23,10 +23,15 @@ link_dir() {
 link_dir "$WEB/uploads/work" "$DATA_DIR/uploads"
 link_dir "$WEB/app/data" "$DATA_DIR/db"
 
-chown -R www-data:www-data "$DATA_DIR"
-
 php /usr/local/bin/make-config.php
 chown root:www-data "$WEB/app/config.php"
 chmod 640 "$WEB/app/config.php"
+
+# Create schema, seed content and the first admin (ADMIN_USER/ADMIN_PASSWORD) if missing.
+# Failure is logged but must not stop the container.
+php /usr/local/bin/auto-install.php || echo "auto-install failed; continuing (see stderr above)" >&2
+
+# After auto-install so the SQLite file and seeded uploads belong to www-data.
+chown -R www-data:www-data "$DATA_DIR"
 
 exec apache2-foreground
